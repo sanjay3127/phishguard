@@ -80,6 +80,103 @@ def load_training_data(
     return features, target
 
 
+def load_precomputed_training_data(dataset_path: str | Path) -> tuple[pd.DataFrame, pd.Series]:
+    """Map a PhiUSIIL-style numeric table to the app's 12 live URL features."""
+    data = pd.read_csv(dataset_path)
+    required = {
+        "length_url",
+        "domain_length",
+        "qty_dot_domain",
+        "qty_hyphen_domain",
+        "qty_dot_url",
+        "qty_hyphen_url",
+        "qty_underline_url",
+        "qty_slash_url",
+        "qty_questionmark_url",
+        "qty_equal_url",
+        "qty_at_url",
+        "qty_and_url",
+        "qty_exclamation_url",
+        "qty_space_url",
+        "qty_tilde_url",
+        "qty_comma_url",
+        "qty_plus_url",
+        "qty_asterisk_url",
+        "qty_hashtag_url",
+        "qty_dollar_url",
+        "qty_percent_url",
+        "domain_in_ip",
+        "qty_redirects",
+        "phishing",
+    }
+    missing = required - set(data.columns)
+    if missing:
+        raise ValueError(
+            "Dataset is missing required PhiUSIIL feature columns: "
+            + ", ".join(sorted(missing))
+        )
+
+    data = data.drop_duplicates().copy()
+    labels = pd.to_numeric(data["phishing"], errors="coerce")
+    valid = labels.isin([0, 1])
+    data = data.loc[valid]
+    labels = labels.loc[valid].astype(np.int8)
+
+    url_special_columns = [
+        "qty_dot_url",
+        "qty_hyphen_url",
+        "qty_underline_url",
+        "qty_slash_url",
+        "qty_questionmark_url",
+        "qty_equal_url",
+        "qty_at_url",
+        "qty_and_url",
+        "qty_exclamation_url",
+        "qty_space_url",
+        "qty_tilde_url",
+        "qty_comma_url",
+        "qty_plus_url",
+        "qty_asterisk_url",
+        "qty_hashtag_url",
+        "qty_dollar_url",
+        "qty_percent_url",
+    ]
+    keyword_columns = [
+        name
+        for name in ("email_in_url", "url_shortened", "server_client_domain")
+        if name in data.columns
+    ]
+    suspicious_keywords = pd.Series(0, index=data.index, dtype=np.int64)
+    for name in keyword_columns:
+        suspicious_keywords += (
+            pd.to_numeric(data[name], errors="coerce").fillna(0).clip(lower=0).astype(np.int64)
+        )
+
+    dot_domain = pd.to_numeric(data["qty_dot_domain"], errors="coerce").fillna(0)
+    features = pd.DataFrame(
+        {
+            "url_length": pd.to_numeric(data["length_url"], errors="coerce").fillna(0).astype(np.int64),
+            "domain_length": pd.to_numeric(data["domain_length"], errors="coerce").fillna(0).astype(np.int64),
+            "dot_count": dot_domain.astype(np.int64),
+            "hyphen_count": pd.to_numeric(data["qty_hyphen_domain"], errors="coerce").fillna(0).astype(np.int64),
+            "special_character_count": data[url_special_columns].sum(axis=1).astype(np.int64),
+            "has_ip_address": pd.to_numeric(data["domain_in_ip"], errors="coerce").fillna(0).clip(0, 1).astype(np.int64),
+            "uses_https": pd.Series(0, index=data.index, dtype=np.int64),
+            "subdomain_count": (dot_domain - 1).clip(lower=0).astype(np.int64),
+            "suspicious_keyword_count": suspicious_keywords.clip(lower=0).astype(np.int64),
+            "has_at_symbol": pd.to_numeric(data["qty_at_url"], errors="coerce").fillna(0).clip(0, 1).astype(np.int64),
+            "redirect_pattern_count": pd.to_numeric(data["qty_redirects"], errors="coerce").fillna(0).clip(lower=0).astype(np.int64),
+            "has_suspicious_tld": pd.Series(0, index=data.index, dtype=np.int64),
+        },
+        columns=FEATURE_NAMES,
+    )
+
+    class_counts = labels.value_counts()
+    if len(class_counts) != 2 or class_counts.min() < 4:
+        raise ValueError("At least four rows from each class are required.")
+    return features, labels
+
+
 def _make_pipeline(estimator: Any, folds: int) -> Pipeline:
     calibrated = CalibratedClassifierCV(
         estimator=estimator,
@@ -107,20 +204,26 @@ def _evaluate(y_true: pd.Series, y_pred: np.ndarray) -> dict[str, Any]:
 def train_models(
     dataset_path: str | Path | list[str | Path],
     *,
-    url_column: str,
-    label_column: str,
+    url_column: str | None = None,
+    label_column: str | None = None,
     safe_label: str = "0",
     phishing_label: str = "1",
     model_path: str | Path = "models/trained_model.joblib",
     metrics_path: str | Path = "models/model_metrics.json",
 ) -> dict[str, Any]:
-    features, target = load_training_data(
-        dataset_path,
-        url_column=url_column,
-        label_column=label_column,
-        safe_label=safe_label,
-        phishing_label=phishing_label,
-    )
+    dataset_paths = dataset_path if isinstance(dataset_path, list) else [dataset_path]
+    if url_column is None or label_column is None:
+        if len(dataset_paths) != 1:
+            raise ValueError("Precomputed PhiUSIIL training accepts one CSV file.")
+        features, target = load_precomputed_training_data(dataset_paths[0])
+    else:
+        features, target = load_training_data(
+            dataset_paths,
+            url_column=url_column,
+            label_column=label_column,
+            safe_label=safe_label,
+            phishing_label=phishing_label,
+        )
     X_train, X_test, y_train, y_test = train_test_split(
         features,
         target,
@@ -128,13 +231,13 @@ def train_models(
         random_state=42,
         stratify=target,
     )
-    folds = min(5, int(y_train.value_counts().min()))
+    folds = min(3, int(y_train.value_counts().min()))
     if folds < 2:
         raise ValueError("The training split is too small to calibrate model probabilities.")
 
     estimators = {
         "Random Forest": RandomForestClassifier(
-            n_estimators=300,
+            n_estimators=40,
             class_weight="balanced",
             random_state=42,
             n_jobs=-1,
@@ -179,8 +282,12 @@ def train_models(
         "dataset": [Path(path).name for path in (
             dataset_path if isinstance(dataset_path, list) else [dataset_path]
         )],
+        "dataset_format": "precomputed_phiusiil_12_feature_mapping" if url_column is None else "raw_url_strings",
         "url_column": url_column,
-        "label_column": label_column,
+        "label_column": label_column or "phishing",
+        "duplicates_removed": int(
+            len(pd.read_csv(dataset_paths[0])) - len(pd.read_csv(dataset_paths[0]).drop_duplicates())
+        ) if url_column is None else 0,
         "rows_used": int(len(features)),
         "train_rows": int(len(X_train)),
         "test_rows": int(len(X_test)),
@@ -203,8 +310,8 @@ def main() -> None:
         required=True,
         help="Local CSV path; repeat to combine datasets with the same column names.",
     )
-    parser.add_argument("--url-column", required=True, help="Exact column containing full URL strings.")
-    parser.add_argument("--label-column", required=True, help="Exact column containing binary labels.")
+    parser.add_argument("--url-column", help="Exact column containing full URL strings.")
+    parser.add_argument("--label-column", help="Exact column containing binary labels.")
     parser.add_argument("--safe-label", default="0")
     parser.add_argument("--phishing-label", default="1")
     parser.add_argument("--model-output", default="models/trained_model.joblib")

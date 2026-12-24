@@ -1,0 +1,68 @@
+{
+  "dataset": [
+    "dataset_full.csv"
+  ],
+  "dataset_format": "precomputed_phiusiil_12_feature_mapping",
+  "url_column": null,
+  "label_column": "phishing",
+  "duplicates_removed": 1438,
+  "rows_used": 87209,
+  "train_rows": 65406,
+  "test_rows": 21803,
+  "positive_class": "Phishing (label 1)",
+  "best_model": "Decision Tree",
+  "selection_priority": [
+    "phishing_recall",
+    "f1",
+    "accuracy"
+  ],
+  "feature_names": [
+    "url_length",
+    "domain_length",
+    "dot_count",
+    "hyphen_count",
+    "special_character_count",
+    "has_ip_address",
+    "uses_https",
+    "subdomain_count",
+    "suspicious_keyword_count",
+    "has_at_symbol",
+    "redirect_pattern_count",
+    "has_suspicious_tld"
+  ],
+  "models": {
+    "Random Forest": {
+      "accuracy": 0.8906113837545292,
+      "precision": 0.953601108033241,
+      "recall": 0.7223606557377049,
+      "f1": 0.822028206850235,
+      "confusion_matrix": [
+        [
+          13910,
+          268
+        ],
+        [
+          2117,
+          5508
+        ]
+      ]
+    },
+    "Decision Tree": {
+      "accuracy": 0.8969866532128606,
+      "precision": 0.9267015706806283,
+      "recall": 0.7660327868852459,
+      "f1": 0.8387421022400919,
+      "confusion_matrix": [
+        [
+          13716,
+          462
+        ],
+        [
+          1784,
+          5841
+        ]
+      ]
+    }
+  },
+  "model_version": "20261224T093449Z"
+}

@@ -154,3 +154,31 @@ The model's fixed feature order is:
 
 All features are derived from the URL text. No DNS, WHOIS, HTTP requests,
 redirect following, or external reputation lookups are performed.
+
+## Provided dataset training status
+
+The uploaded `dataset_full.csv` is a 112-column, precomputed PhiUSIIL-style
+numeric feature table rather than a CSV of raw URL strings. It contains 88,647
+rows with 58,000 safe and 30,647 phishing labels. Exact duplicate rows were
+removed, leaving 87,209 rows for training.
+
+The trainer maps available URL-derived columns into the app's 12 live URL
+features. The source table does not contain raw URL text or HTTPS scheme values,
+so no HTTPS or suspicious-TLD signal was available from the source for that
+mapping. URL keyword and redirect fields use only the corresponding available
+proxy columns. These limitations are recorded in the model metadata and mean
+that the live URL classifier is not equivalent to training a model on raw URLs.
+
+The held-out 21,803-row test split produced these actual results:
+
+| Model | Accuracy | Precision | Recall | F1 |
+|---|---:|---:|---:|---:|
+| Random Forest | 89.06% | 95.36% | 72.24% | 82.20% |
+| Decision Tree | 89.70% | 92.67% | 76.60% | 83.87% |
+
+The Decision Tree was selected because it had the highest phishing recall,
+then F1, then accuracy among the compared held-out results. Its confusion
+matrix was 13,716 true safe / 462 false phishing / 1,784 false safe / 5,841
+true phishing. These metrics describe this dataset and split, not a guarantee
+of real-world performance. The calibrated model and metrics artifact are
+included for deployment.

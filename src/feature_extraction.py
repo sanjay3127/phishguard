@@ -112,15 +112,17 @@ def extract_url_features(value: str) -> dict[str, int]:
     redirect_count += max(0, url.count("//") - 1)
     tld = labels[-1] if labels else ""
     suffix_length = 2 if len(labels) >= 2 and ".".join(labels[-2:]) in MULTI_LABEL_SUFFIXES else 1
+    special_character_count = sum(
+        character in "@-_.~:/?#[\\]%+=&,!;*$"
+        for character in url
+    )
 
     return {
         "url_length": len(url),
         "domain_length": len(hostname),
         "dot_count": hostname.count("."),
         "hyphen_count": hostname.count("-"),
-        "special_character_count": sum(
-            not character.isalnum() and character not in ":/.-_" for character in url
-        ),
+        "special_character_count": special_character_count,
         "has_ip_address": has_ip,
         "uses_https": int(parsed.scheme.lower() == "https"),
         "subdomain_count": max(0, len(labels) - suffix_length - 1) if labels else 0,
